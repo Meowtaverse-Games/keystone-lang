@@ -2,7 +2,7 @@ use crate::ast::*;
 use chumsky::prelude::*;
 
 fn callee_parser<'a>() -> impl Parser<'a, &'a str, Callee, extra::Err<Rich<'a, char>>> {
-    text::ident::<&'a str, extra::Err<Rich<'a, char>>>().try_map(|name, span| match name {
+    text::ascii::ident::<&'a str, extra::Err<Rich<'a, char>>>().try_map(|name, span| match name {
         "is_touched" => Ok(Callee::IsTouched),
         "is_empty" => Ok(Callee::IsEmpty),
         "rand" => Ok(Callee::Rand),
@@ -65,7 +65,7 @@ fn expr_parser<'a>() -> impl Parser<'a, &'a str, Expr, extra::Err<Rich<'a, char>
             .or(down)
             .map(Expr::Direction);
 
-        let var = text::ident::<&str, extra::Err<Rich<char>>>().try_map(|s, span| {
+        let var = text::ascii::ident::<&str, extra::Err<Rich<char>>>().try_map(|s, span| {
             if is_reserved(s) {
                 Err(Rich::custom(
                     span,
@@ -239,7 +239,7 @@ fn statement_parser<'a>() -> impl Parser<'a, &'a str, Statement, extra::Err<Rich
             .padded_by(new_space())
             .ignore_then(expr_parser())
             .map(Statement::Sleep);
-        let _let = text::ident::<&str, extra::Err<Rich<char>>>()
+        let _let = text::ascii::ident::<&str, extra::Err<Rich<char>>>()
             .padded_by(new_space())
             .then_ignore(just("=").padded_by(new_space()))
             .then(expr_parser())
