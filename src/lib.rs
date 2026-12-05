@@ -29,6 +29,7 @@ pub use {
 /// Useful for tools that convert between code and other representations (e.g. a block editor),
 /// where ill-typed but syntactically valid programs should still be representable.
 pub fn parse(input: &str) -> Result<Vec<Statement>, Error> {
+    check_ascii_outside_strings(input)?;
     let parsed = parser().parse(input.trim());
     let Some(parsed) = parsed.output() else {
         let mut msg: Vec<String> = Vec::new();
@@ -38,6 +39,24 @@ pub fn parse(input: &str) -> Result<Vec<Statement>, Error> {
         return Err(Error::SyntaxError { messages: msg });
     };
     Ok(parsed.to_owned())
+}
+
+/// Only strings may hold characters other than ASCII (for example Japanese or
+/// Chinese text to print). Code outside them is ASCII, as in most languages.
+fn check_ascii_outside_strings(input: &str) -> Result<(), Error> {
+    let mut line = 1;
+    let mut in_string = false;
+    for character in input.chars() {
+        match character {
+            '"' => in_string = !in_string,
+            '\n' => line += 1,
+            _ if !in_string && !character.is_ascii() => {
+                return Err(Error::NonAsciiOutsideString { line, character });
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 fn parse_and_check(input: &str) -> Result<Vec<Statement>, Error> {
