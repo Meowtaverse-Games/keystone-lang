@@ -31,6 +31,10 @@ pub enum Error {
     NameError {
         name: String,
     },
+    OutOfScope {
+        name: String,
+        reason: OutOfScopeReason,
+    },
     /// A variable keeps the type of its first assignment.
     TypeChanged {
         name: String,
@@ -47,4 +51,18 @@ pub enum Error {
     },
     ZeroDivisionError,
     TooLargeNumber,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Block {
+    If,
+    Loop,
+    While,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum OutOfScopeReason {
+    SetInside(Block),
+    SetInSomeBranches,
+    DifferentTypes { then_type: Type, else_type: Type },
 }
