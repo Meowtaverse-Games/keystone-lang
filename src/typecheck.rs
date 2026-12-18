@@ -2,6 +2,14 @@ use crate::ast::{Callee, Expr, Op, Statement, Type};
 use crate::context::TypeContext;
 use crate::error::*;
 
+fn check_body(body: &[Statement], ctx: &mut TypeContext, block: Block) -> Result<(), Error> {
+    let mut inner = ctx.clone();
+    check(body, &mut inner)?;
+    ctx.keep_hidden(&inner);
+    ctx.hide_set_in(&inner, |_| OutOfScopeReason::SetInside(block));
+    Ok(())
+}
+
 pub fn expr_check(input: &Expr, ctx: &mut TypeContext) -> Result<Type, Error> {
     match input {
         Expr::String(_) => Ok(Type::String),
@@ -9,10 +17,7 @@ pub fn expr_check(input: &Expr, ctx: &mut TypeContext) -> Result<Type, Error> {
         Expr::Float(_) => Ok(Type::Float),
         Expr::Boolean(_) => Ok(Type::Boolean),
         Expr::Direction(_) => Ok(Type::Direction),
-        Expr::Var(s) => ctx
-            .get(s)
-            .cloned()
-            .ok_or_else(|| Error::NameError { name: s.to_owned() }),
+        Expr::Var(s) => ctx.get(s).cloned().ok_or_else(|| ctx.missing(s)),
         Expr::Call { callee, args } => {
             let len = args.len() as u8;
             match (callee, len) {
@@ -142,15 +147,15 @@ pub fn check(input: &[Statement], ctx: &mut TypeContext) -> Result<(), Error> {
             // A body may run zero times, so variables it introduces stay inside it.
             Statement::Loop(x, y) => {
                 ensure_type(expr_check(x, ctx)?, Type::Uint, "Loop")?;
-                check(y, &mut ctx.clone())?;
+                check_body(y, ctx, Block::Loop)?;
             }
             Statement::While(x, y) => {
                 ensure_type(expr_check(x, ctx)?, Type::Boolean, "While")?;
-                check(y, &mut ctx.clone())?;
+                check_body(y, ctx, Block::While)?;
             }
             Statement::If(x, y, None) => {
                 ensure_type(expr_check(x, ctx)?, Type::Boolean, "If")?;
-                check(y, &mut ctx.clone())?;
+                check_body(y, ctx, Block::If)?;
             }
             Statement::If(x, y, Some(z)) => {
                 ensure_type(expr_check(x, ctx)?, Type::Boolean, "If")?;
@@ -158,10 +163,23 @@ pub fn check(input: &[Statement], ctx: &mut TypeContext) -> Result<(), Error> {
                 let mut else_ctx = ctx.clone();
                 check(y, &mut then_ctx)?;
                 check(z, &mut else_ctx)?;
-                then_ctx
-                    .vars
-                    .retain(|name, typ| else_ctx.get(name) == Some(typ));
-                *ctx = then_ctx;
+                // Only variables set with the same type in both branches stay.
+                for (name, typ) in &then_ctx.vars {
+                    if else_ctx.get(name) == Some(typ) {
+                        ctx.set(name, typ.clone());
+                    }
+                }
+                let reason = |name: &str| match (then_ctx.get(name), else_ctx.get(name)) {
+                    (Some(then_type), Some(else_type)) => OutOfScopeReason::DifferentTypes {
+                        then_type: then_type.clone(),
+                        else_type: else_type.clone(),
+                    },
+                    _ => OutOfScopeReason::SetInSomeBranches,
+                };
+                ctx.keep_hidden(&then_ctx);
+                ctx.keep_hidden(&else_ctx);
+                ctx.hide_set_in(&then_ctx, reason);
+                ctx.hide_set_in(&else_ctx, reason);
             }
             Statement::Send(x) => {
                 ensure_types(expr_check(x, ctx)?, &[Type::Uint, Type::String], "Send")?

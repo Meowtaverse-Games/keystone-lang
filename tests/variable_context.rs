@@ -1,6 +1,8 @@
 use std::{panic, sync::Arc};
 
-use keystone_lang::{Direction, Error, Event, ExternalApi, Type, eval_all};
+use keystone_lang::{
+    Block, Direction, Error, Event, ExternalApi, OutOfScopeReason, Type, eval_all,
+};
 
 struct Api;
 
@@ -70,12 +72,28 @@ fn programs_that_used_to_panic_are_rejected_before_running() {
 
 #[test]
 fn variables_from_a_body_are_not_visible_after_it() {
-    assert_eq!(run("if true\n    y = 1\nend\nprint y"), name_error("y"));
-    assert_eq!(run("loop 1\n    y = 1\nend\nprint y"), name_error("y"));
-    assert_eq!(run("while false\n    y = 1\nend\nprint y"), name_error("y"));
+    let out_of_scope = |reason| {
+        Err(Error::OutOfScope {
+            name: "y".to_string(),
+            reason,
+        })
+    };
+
+    assert_eq!(
+        run("if true\n    y = 1\nend\nprint y"),
+        out_of_scope(OutOfScopeReason::SetInside(Block::If))
+    );
+    assert_eq!(
+        run("loop 1\n    y = 1\nend\nprint y"),
+        out_of_scope(OutOfScopeReason::SetInside(Block::Loop))
+    );
+    assert_eq!(
+        run("while false\n    y = 1\nend\nprint y"),
+        out_of_scope(OutOfScopeReason::SetInside(Block::While))
+    );
     assert_eq!(
         run("if true\n    y = 1\nelse if true\n    y = 2\nend\nprint y"),
-        name_error("y")
+        out_of_scope(OutOfScopeReason::SetInSomeBranches)
     );
 }
 
