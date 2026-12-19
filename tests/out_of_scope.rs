@@ -107,3 +107,45 @@ fn changing_the_type_is_still_type_changed() {
         }
     );
 }
+
+#[test]
+fn different_types_through_else_if_are_still_different_types() {
+    let different = |then_type, else_type| {
+        out_of_scope(
+            "x",
+            OutOfScopeReason::DifferentTypes {
+                then_type,
+                else_type,
+            },
+        )
+    };
+
+    assert_eq!(
+        error("if true\n    x = 1\nelse if true\n    x = \"a\"\nelse\n    x = 2\nend\nprint x"),
+        different(Type::Uint, Type::String)
+    );
+    assert_eq!(
+        error("if true\n    x = 1\nelse if true\n    x = 2\nelse\n    x = \"a\"\nend\nprint x"),
+        different(Type::Uint, Type::String)
+    );
+    assert_eq!(
+        error("if true\n    x = \"a\"\nelse if true\n    x = 1\nelse\n    x = 2\nend\nprint x"),
+        different(Type::String, Type::Uint)
+    );
+}
+
+#[test]
+fn else_if_without_a_last_else_is_still_set_in_some_branches() {
+    assert_eq!(
+        error("if true\n    x = 1\nelse if true\n    x = \"a\"\nend\nprint x"),
+        out_of_scope("x", OutOfScopeReason::SetInSomeBranches)
+    );
+}
+
+#[test]
+fn the_same_type_through_else_if_is_usable() {
+    let commands: HashSet<String> = ["print"].map(String::from).into();
+    let source = "if true\n    x = 1\nelse if true\n    x = 2\nelse\n    x = 3\nend\nprint x";
+
+    assert_eq!(validate_allowed_commands(source, &commands), Ok(()));
+}
