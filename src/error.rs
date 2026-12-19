@@ -49,6 +49,9 @@ pub enum Error {
     CommandNotAllowed {
         command: String,
     },
+    InvalidTurn {
+        direction: Direction,
+    },
     ZeroDivisionError,
     TooLargeNumber,
 }

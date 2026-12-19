@@ -233,7 +233,7 @@ impl EventIterator {
                     let side = match d {
                         Direction::Left => Side::Left,
                         Direction::Right => Side::Right,
-                        _ => unreachable!(),
+                        direction => return Err(Error::InvalidTurn { direction }),
                     };
                     Ok(Some(Event::Turn(side)))
                 } else {
