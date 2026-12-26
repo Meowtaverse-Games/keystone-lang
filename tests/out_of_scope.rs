@@ -149,3 +149,39 @@ fn the_same_type_through_else_if_is_usable() {
 
     assert_eq!(validate_allowed_commands(source, &commands), Ok(()));
 }
+
+#[test]
+fn a_reason_from_an_earlier_if_is_not_mixed_into_the_next_if() {
+    let source = "if true\n    x = 1\nelse\n    x = \"a\"\nend\nif true\n    x = 2\nelse\n    print 1\nend\nprint x";
+
+    assert_eq!(
+        error(source),
+        out_of_scope("x", OutOfScopeReason::SetInSomeBranches)
+    );
+}
+
+#[test]
+fn an_else_if_with_the_same_reason_as_an_earlier_if_is_still_its_own() {
+    let source = "if true\n    x = 1\nelse\n    x = \"a\"\nend\nif true\n    x = 2\nelse if true\n    x = 3\nelse\n    x = \"b\"\nend\nprint x";
+
+    assert_eq!(
+        error(source),
+        out_of_scope(
+            "x",
+            OutOfScopeReason::DifferentTypes {
+                then_type: Type::Uint,
+                else_type: Type::String,
+            }
+        )
+    );
+}
+
+#[test]
+fn a_variable_hidden_earlier_is_still_explained_inside_a_later_body() {
+    let source = "loop 2\n    x = 1\nend\nif true\n    print x\nend";
+
+    assert_eq!(
+        error(source),
+        out_of_scope("x", OutOfScopeReason::SetInside(Block::Loop))
+    );
+}

@@ -20,7 +20,7 @@ fn differing_type(set: &Type, hidden: Option<&OutOfScopeReason>) -> Option<Type>
 }
 
 fn check_body(body: &[Statement], ctx: &mut TypeContext, block: Block) -> Result<(), Error> {
-    let mut inner = ctx.clone();
+    let mut inner = ctx.branch();
     check(body, &mut inner)?;
     ctx.keep_hidden(&inner);
     ctx.hide_set_in(&inner, |_| OutOfScopeReason::SetInside(block));
@@ -176,11 +176,11 @@ pub fn check(input: &[Statement], ctx: &mut TypeContext) -> Result<(), Error> {
             }
             Statement::If(x, y, Some(z)) => {
                 ensure_type(expr_check(x, ctx)?, Type::Boolean, "If")?;
-                let mut then_ctx = ctx.clone();
-                let mut else_ctx = ctx.clone();
+                let mut then_ctx = ctx.branch();
+                let mut else_ctx = ctx.branch();
                 check(y, &mut then_ctx)?;
                 check(z, &mut else_ctx)?;
-                // Only variables set with the same type in both branches stay.
+
                 for (name, typ) in &then_ctx.vars {
                     if else_ctx.get(name) == Some(typ) {
                         ctx.set(name, typ.clone());
@@ -192,13 +192,13 @@ pub fn check(input: &[Statement], ctx: &mut TypeContext) -> Result<(), Error> {
                             (then_type.clone(), else_type.clone())
                         }
                         (Some(then_type), None) => {
-                            match differing_type(then_type, else_ctx.hidden.get(name)) {
+                            match differing_type(then_type, else_ctx.hidden_here(name)) {
                                 Some(else_type) => (then_type.clone(), else_type),
                                 None => return OutOfScopeReason::SetInSomeBranches,
                             }
                         }
                         (None, Some(else_type)) => {
-                            match differing_type(else_type, then_ctx.hidden.get(name)) {
+                            match differing_type(else_type, then_ctx.hidden_here(name)) {
                                 Some(then_type) => (then_type, else_type.clone()),
                                 None => return OutOfScopeReason::SetInSomeBranches,
                             }

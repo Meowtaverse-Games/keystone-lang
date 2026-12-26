@@ -1,11 +1,12 @@
 use crate::ast::{Expr, Type};
 use crate::error::{Error, OutOfScopeReason};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone)]
 pub struct TypeContext {
     pub vars: HashMap<String, Type>,
     pub(crate) hidden: HashMap<String, OutOfScopeReason>,
+    pub(crate) hidden_here: HashSet<String>,
 }
 
 impl TypeContext {
@@ -13,11 +14,31 @@ impl TypeContext {
         Self {
             vars: HashMap::new(),
             hidden: HashMap::new(),
+            hidden_here: HashSet::new(),
         }
+    }
+
+    pub(crate) fn branch(&self) -> TypeContext {
+        let mut branch = self.clone();
+        branch.hidden_here.clear();
+        branch
+    }
+
+    pub(crate) fn hidden_here(&self, name: &str) -> Option<&OutOfScopeReason> {
+        self.hidden_here
+            .contains(name)
+            .then(|| self.hidden.get(name))
+            .flatten()
+    }
+
+    fn hide(&mut self, name: &str, reason: OutOfScopeReason) {
+        self.hidden.insert(name.to_owned(), reason);
+        self.hidden_here.insert(name.to_owned());
     }
 
     pub fn set(&mut self, name: &str, typ: Type) {
         self.hidden.remove(name);
+        self.hidden_here.remove(name);
         self.vars.insert(name.to_string(), typ);
     }
 
@@ -34,9 +55,11 @@ impl TypeContext {
     }
 
     pub(crate) fn keep_hidden(&mut self, inner: &TypeContext) {
-        for (name, why) in &inner.hidden {
-            if !self.vars.contains_key(name) {
-                self.hidden.insert(name.clone(), why.clone());
+        for name in &inner.hidden_here {
+            if let Some(why) = inner.hidden.get(name)
+                && !self.vars.contains_key(name)
+            {
+                self.hide(name, why.clone());
             }
         }
     }
@@ -48,7 +71,7 @@ impl TypeContext {
     ) {
         for name in inner.vars.keys() {
             if !self.vars.contains_key(name) {
-                self.hidden.insert(name.clone(), reason(name));
+                self.hide(name, reason(name));
             }
         }
     }
