@@ -2,8 +2,25 @@ use crate::ast::{Callee, Expr, Op, Statement, Type};
 use crate::context::TypeContext;
 use crate::error::*;
 
+fn differing_type(set: &Type, hidden: Option<&OutOfScopeReason>) -> Option<Type> {
+    match hidden {
+        Some(OutOfScopeReason::DifferentTypes {
+            then_type,
+            else_type,
+        }) => Some(
+            if then_type != set {
+                then_type
+            } else {
+                else_type
+            }
+            .clone(),
+        ),
+        _ => None,
+    }
+}
+
 fn check_body(body: &[Statement], ctx: &mut TypeContext, block: Block) -> Result<(), Error> {
-    let mut inner = ctx.clone();
+    let mut inner = ctx.branch();
     check(body, &mut inner)?;
     ctx.keep_hidden(&inner);
     ctx.hide_set_in(&inner, |_| OutOfScopeReason::SetInside(block));
@@ -159,22 +176,39 @@ pub fn check(input: &[Statement], ctx: &mut TypeContext) -> Result<(), Error> {
             }
             Statement::If(x, y, Some(z)) => {
                 ensure_type(expr_check(x, ctx)?, Type::Boolean, "If")?;
-                let mut then_ctx = ctx.clone();
-                let mut else_ctx = ctx.clone();
+                let mut then_ctx = ctx.branch();
+                let mut else_ctx = ctx.branch();
                 check(y, &mut then_ctx)?;
                 check(z, &mut else_ctx)?;
-                // Only variables set with the same type in both branches stay.
+
                 for (name, typ) in &then_ctx.vars {
                     if else_ctx.get(name) == Some(typ) {
                         ctx.set(name, typ.clone());
                     }
                 }
-                let reason = |name: &str| match (then_ctx.get(name), else_ctx.get(name)) {
-                    (Some(then_type), Some(else_type)) => OutOfScopeReason::DifferentTypes {
-                        then_type: then_type.clone(),
-                        else_type: else_type.clone(),
-                    },
-                    _ => OutOfScopeReason::SetInSomeBranches,
+                let reason = |name: &str| {
+                    let (then_type, else_type) = match (then_ctx.get(name), else_ctx.get(name)) {
+                        (Some(then_type), Some(else_type)) => {
+                            (then_type.clone(), else_type.clone())
+                        }
+                        (Some(then_type), None) => {
+                            match differing_type(then_type, else_ctx.hidden_here(name)) {
+                                Some(else_type) => (then_type.clone(), else_type),
+                                None => return OutOfScopeReason::SetInSomeBranches,
+                            }
+                        }
+                        (None, Some(else_type)) => {
+                            match differing_type(else_type, then_ctx.hidden_here(name)) {
+                                Some(then_type) => (then_type, else_type.clone()),
+                                None => return OutOfScopeReason::SetInSomeBranches,
+                            }
+                        }
+                        (None, None) => return OutOfScopeReason::SetInSomeBranches,
+                    };
+                    OutOfScopeReason::DifferentTypes {
+                        then_type,
+                        else_type,
+                    }
                 };
                 ctx.keep_hidden(&then_ctx);
                 ctx.keep_hidden(&else_ctx);
